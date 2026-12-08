@@ -237,3 +237,24 @@ number if there is one.
 Line counts, when quoted, name the exact file list and counting method
 (`[IO.File]::ReadAllLines` over every file under `src/` and `tools/`
 recursive, plus build scripts). A number without its file list is wrong.
+
+## Domain focus: Rust, std only
+
+The operator's main use of this engine is **Rust code work, standard library
+only** - never suggest adding a crate. `skills/rust-std.md` is the working
+skill: a compact, token-efficient prompt that is improved alongside the quants
+as we test and tune. Treat it as part of the bench, not as documentation -
+changes to it are measured like any other change:
+
+- **Quality** is scored on Rust tasks by `cargo test` pass rate with and
+  without the skill (plus a count of crate suggestions, which must be zero),
+  never by NLL alone.
+- **Performance** is tok/s and time-to-first-token with the skill in context,
+  at the context sizes it will actually be used at.
+- Anything that changes the skill quotes both numbers and the prompt hash it
+  was measured with.
+
+Both goals - performance and quality - are pursued in that domain with the
+methods this box allows (R6): small paired measurements, a stated control,
+and no claim from a single contaminated run.
+
