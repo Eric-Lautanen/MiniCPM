@@ -46,6 +46,20 @@ Hard rule: **never add a dependency.** If a crate would do it, write the std ver
 - `Command::new(..).args(..)`: use `.output()?`, then check `status.success()`.
 - `for line in reader.lines() { let line = line?; }`; `io::stdin().lock()`.
 
+## UI, std only
+- Terminal: ANSI escapes (`\x1b[2J` clear, `\x1b[H` home, `\x1b[?25l/h` hide/restore cursor, `\x1b[?1049h/l` alternate screen). Restore terminal state on every exit path - a `Drop` guard, not a happy-path call.
+- Windows console without crates: one small `unsafe` module with `extern "system"` for `GetStdHandle`, `GetConsoleMode`/`SetConsoleMode`, `WriteConsoleW`; every block carries `// SAFETY:` naming the invariant.
+- Input: line-based `stdin().lock()` is portable; raw key events need console mode (Win) or termios via FFI.
+- GUI means OS FFI (Win32 messages) - isolate the `unsafe` in a thin layer; everything above it is safe.
+- Render into a `String`, write once per frame with a `BufWriter`, flush: fewer syscalls and no flicker.
+
+## Quality bar
+- `cargo fmt --check` clean; `cargo clippy --all-targets -- -D warnings` clean.
+- **No `#[allow(...)]`** - fix the lint. A lint that is genuinely wrong gets one sentence in the reply, not a mute in the code.
+- No `unsafe` except FFI, with `// SAFETY:` always.
+- Public items get `///` docs; comments explain why.
+- Tests: happy path + error path, and a loop over edge sizes (empty, one, many).
+
 ## Style
 - `cargo fmt` layout; annotate types where inference is not obvious.
 - Exhaustive `match` on domain enums - no `_ =>`.
