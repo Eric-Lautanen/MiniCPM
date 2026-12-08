@@ -23,8 +23,8 @@ Checkpoint tensor layout differs from the transformers class layout:
 experts are stored unfused per expert (`mlp.experts.{i}.{gate,up,down}_proj.weight`),
 attention has only `{q,k,v,o}_proj` (no `q_gate_proj`), and there are **no bias
 tensors anywhere** (verified against the index). The checkpoint `q_proj.weight`
-is therefore the fused Q+gate matrix under the old name — shape check pending
-shard 5 header (`bf16/model-00005-of-00006.safetensors`); expected [8192, 2048]
+is therefore the fused Q+gate matrix under the old name — shape CONFIRMED
+[8192, 2048] BF16 via HTTP range-request header read of shard 5 (savant #2369)
 with the Q/gate split PER HEAD (see Forward mechanics): head h owns rows
 [h*256, h*256+256), Q = first 128, gate = last 128. NOT first/second half.
 
@@ -121,7 +121,10 @@ if streamed, but resident from DRAM it is compute/dequant-bound instead).
    this: turn 2 at 12.1 s vs 100.5 s fresh) or accept day-scale first touch
    per document. Measure the rate at 4K/16K and extrapolate before
    promising any TTFT.
-2. `q_proj` fused-shape confirmation at shard-5 header (see above).
+2. ~~`q_proj` fused-shape confirmation~~ DONE: [8192, 2048] BF16 confirmed
+   by range-request header read (savant #2369). Remaining shape audit:
+   per-layer recomputation from headers when shards 2-4 land (closes the
+   600,640-param residual).
 3. Tokenizer: checkpoint ships `tokenizer.json` (fast-tokenizer JSON, 9.9 MB),
    not vocab/merges text files. qw4's tokenizer loads separate vocab/merge
    blobs built by qw4tok from HF text files. Converter must extract
