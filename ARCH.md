@@ -25,15 +25,21 @@ attention has only `{q,k,v,o}_proj` (no `q_gate_proj`), and there are **no bias
 tensors anywhere** (verified against the index). The checkpoint `q_proj.weight`
 is therefore the fused Q+gate matrix under the old name — shape check pending
 shard 5 header (`bf16/model-00005-of-00006.safetensors`); expected [8192, 2048]
-with Q = rows 0..4095, gate = rows 4096..8191.
+with the Q/gate split PER HEAD (see Forward mechanics): head h owns rows
+[h*256, h*256+256), Q = first 128, gate = last 128. NOT first/second half.
 
 ## Forward mechanics (from modeling code)
 
 Per decoder layer (pre-norm, residual x2), no biases, no dropout at inference:
 
-- Attention: `q_gate = q_gate_proj(x)` [2048 -> 8192]; Q = first 4096 outputs,
-  gate = next 4096 (modeling code: `query_states, gate_states = query_gate_states.chunk(chunks=2, dim=-1)`
-  — first half is Q; checkpoint row order assumed identical, Gate-0 logits catch a swap).
+- Attention: `q_gate = q_gate_proj(x)` [2048 -> 8192], then
+  `.view(..., -1, 2*head_dim)` and chunk on the last dim — so the split is
+  PER HEAD, interleaved: head h owns output rows [h*256, h*256+256),
+  Q_h = first 128, gate_h = last 128. Exact modeling lines:
+  `query_gate_hidden_shape = (*input_shape, -1, 2 * self.head_dim)`,
+  `query_states, gate_states = query_gate_states.chunk(chunks=2, dim=-1)`.
+  (First/second-half over the whole 8192 is WRONG and passes any
+  self-consistency check; Gate-0 logits are the catch. Savant #2365.)
   RoPE (rotate-half convention, theta 5e6, dim 128) applied
   to Q and K only, never to the gate. SDPA/eager: softmax(QK^T * 128^-0.5) V
   with GQA repeat x16. Output gated elementwise: `attn_out *= sigmoid(gate)`,
