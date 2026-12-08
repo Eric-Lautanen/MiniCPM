@@ -1,0 +1,7 @@
+# Weights and build outputs are never committed (30 GB BF16 source, containers).
+bf16/
+build/
+*.safetensors
+*.qw4
+*.bin
+!tools/*.bin
