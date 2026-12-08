@@ -5,3 +5,13 @@ build/
 *.qw4
 *.bin
 !tools/*.bin
+
+# Downloaded model files at repo root (canonical copies live in bf16/)
+/config.json
+/generation_config.json
+/model.safetensors.index.json
+/special_tokens_map.json
+tokenizer.json
+tokenizer_config.json
+/chat_template.jinja
+/api.json
