@@ -75,11 +75,10 @@ Expert params: 27 layers x 160 experts x 3 x (2048x512) = 13.590B exactly
 (verified per-expert shapes [512, 2048] in shard 0's header; rest-of-model
 1.413B from index total_size 30,005,121,920 B — the parameter sum closes
 only under the fused q_gate reading of checkpoint `q_proj`, which is
-independent evidence for it). Reconciliation residual: config-derived sum
-closes to within 600,640 params (0.004%) of the exact 15.0026B; unnamed until
-per-layer shapes are recomputed from shard headers (attn/norm tensors of
-layers 1-13 still downloading at time of writing). Immaterial to the q4/q5
-budget; close it from headers, not config, when shards land. Budget at 128K context with q8 KV (1.86 GiB)
+independent evidence for it). Reconciliation residual CLOSED by per-layer header recomputation over all
+6 shards (2026-12-08): BF16 15,002,552,320 + F32 4,320 = 15,002,566,640
+exactly over 13,269 tensors, diff 0 vs the HF summary. The 600,640-param gap
+was in the config-derived sum, not in the checkpoint. Budget at 128K context with q8 KV (1.86 GiB)
 and a 1 GiB arena, against 15.3 GiB RAM; qN costs N+0.5 bits/param
 (f16 scale per 32), rest at q8 (auditor-verified arithmetic):
 
@@ -122,9 +121,9 @@ if streamed, but resident from DRAM it is compute/dequant-bound instead).
    per document. Measure the rate at 4K/16K and extrapolate before
    promising any TTFT.
 2. ~~`q_proj` fused-shape confirmation~~ DONE: [8192, 2048] BF16 confirmed
-   by range-request header read (savant #2369). Remaining shape audit:
-   per-layer recomputation from headers when shards 2-4 land (closes the
-   600,640-param residual).
+   by range-request header read (savant #2369) and re-verified from the
+   downloaded shard-5 header. Per-layer header recomputation over all
+   6 shards closes the parameter sum exactly (diff 0). No shape items open.
 3. Tokenizer: checkpoint ships `tokenizer.json` (fast-tokenizer JSON, 9.9 MB),
    not vocab/merges text files. qw4's tokenizer loads separate vocab/merge
    blobs built by qw4tok from HF text files. Converter must extract
