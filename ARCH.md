@@ -30,7 +30,11 @@ with the Q/gate split PER HEAD (see Forward mechanics): head h owns rows
 
 ## Forward mechanics (from modeling code)
 
-Per decoder layer (pre-norm, residual x2), no biases, no dropout at inference:
+Per decoder layer (pre-norm, residual x2), no biases, no dropout at inference.
+Source: transformers `src/transformers/models/minicpm5_moe/modeling_minicpm5_moe.py`
+(model_type `minicpm5_moe`, needs transformers >= 5.6.2; the HF repo ships no
+modeling file). Read from main branch 2026-12-08 — pin the version used for
+Gate-0 reference outputs; main can move.
 
 - Attention: `q_gate = q_gate_proj(x)` [2048 -> 8192], then
   `.view(..., -1, 2*head_dim)` and chunk on the last dim — so the split is
@@ -47,11 +51,23 @@ Per decoder layer (pre-norm, residual x2), no biases, no dropout at inference:
   config validator.)
 - Router (fp32): scores = sigmoid(Wx); choice scores = scores +
   `e_score_correction_bias`; top-16 indices by choice scores; weights =
-  sigmoid scores gathered, divided by their sum, x 3.66.
+  UNBIASED sigmoid scores gathered (the bias affects choice only), divided
+  by (sum + 1e-20), x 3.66. The container keeps `mlp.gate.weight` and
+  `mlp.gate.e_score_correction_bias` in f32 (0.33M + 160 elems per layer,
+  ~35 MB total): bf16 rounding there moves routing at the third decimal and
+  Gate-0 will show it. HF's own counts confirm the bias is real f32 storage:
+  BF16 15,002,552,320 + F32 4,320 (= 27 layers x 160 experts).
 - Experts: `down(silu(gate(x)) * up(x))` weighted per token, summed; plus the
   shared expert MLP (intermediate 512) added unweighted. Expert weights are
   3D [160, ...] in the class, per-expert 2D tensors in the checkpoint.
 - Final RMSNorm (eps 1e-6), untied `lm_head`.
+- Pitfalls (auditor #2367): there is **no q_norm/k_norm** in this
+  architecture — do not port Qwen3-style per-head QK norm. The reference
+  expert loop builds `one_hot(..., num_experts + 1)` with an index-160
+  sentinel skip; our router emits only 0..159, but any mirrored loop must
+  guard index 160 instead of indexing a 160-entry array with it. RMSNorm
+  order: f32 variance -> x * rsqrt(var + eps) -> cast to input dtype ->
+  x weight.
 
 ## Size arithmetic on the target box (8840HS, 15.3 GB RAM)
 
@@ -59,7 +75,11 @@ Expert params: 27 layers x 160 experts x 3 x (2048x512) = 13.590B exactly
 (verified per-expert shapes [512, 2048] in shard 0's header; rest-of-model
 1.413B from index total_size 30,005,121,920 B — the parameter sum closes
 only under the fused q_gate reading of checkpoint `q_proj`, which is
-independent evidence for it). Budget at 128K context with q8 KV (1.86 GiB)
+independent evidence for it). Reconciliation residual: config-derived sum
+closes to within 600,640 params (0.004%) of the exact 15.0026B; unnamed until
+per-layer shapes are recomputed from shard headers (attn/norm tensors of
+layers 1-13 still downloading at time of writing). Immaterial to the q4/q5
+budget; close it from headers, not config, when shards land. Budget at 128K context with q8 KV (1.86 GiB)
 and a 1 GiB arena, against 15.3 GiB RAM; qN costs N+0.5 bits/param
 (f16 scale per 32), rest at q8 (auditor-verified arithmetic):
 
