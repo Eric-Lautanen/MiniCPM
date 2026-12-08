@@ -32,7 +32,9 @@ with Q = rows 0..4095, gate = rows 4096..8191.
 Per decoder layer (pre-norm, residual x2), no biases, no dropout at inference:
 
 - Attention: `q_gate = q_gate_proj(x)` [2048 -> 8192]; Q = first 4096 outputs,
-  gate = next 4096. RoPE (rotate-half convention, theta 5e6, dim 128) applied
+  gate = next 4096 (modeling code: `query_states, gate_states = query_gate_states.chunk(chunks=2, dim=-1)`
+  — first half is Q; checkpoint row order assumed identical, Gate-0 logits catch a swap).
+  RoPE (rotate-half convention, theta 5e6, dim 128) applied
   to Q and K only, never to the gate. SDPA/eager: softmax(QK^T * 128^-0.5) V
   with GQA repeat x16. Output gated elementwise: `attn_out *= sigmoid(gate)`,
   then `o_proj`. (`use_gated_attention=False` checkpoints are rejected by the
@@ -66,17 +68,20 @@ So **q5 is the top resident rung with headroom**; q8 experts only fit by
 streaming. Ladder starts at q4-resident and works up to q5/q6 mixes.
 
 KV per token (all layers): 28 x 2 KV-heads x 128 dim x 2 (K+V) = 14,336 elems
-= 57,344 B f32 / 28,672 B f16 / ~15,200 B as q8 blocks (34B/32). At 128K tokens:
-7.3 GB f32, 3.7 GB f16, 1.86 GiB q8. Decode at 128K reads the full KV per token
-(~0.25 s/token at 8 GB/s) plus active experts q4 resident ~0.76 GB/token
+= 57,344 B f32 / 28,672 B f16 / 15,232 B as q8 blocks (34B/32). At 128K tokens
+(decimal GB): 7.5 GB f32, 3.8 GB f16, 2.0 GB q8 (1.86 GiB). Decode at 128K reads
+the full KV per token (~0.25 s/token at 8 GB/s) plus active experts q4 resident
+~0.77 GB/token
 (~0.10 s): floor ~0.35 s/token ~= ~3 tok/s at 128K — if those expert reads
 came off the SSD they alone would be 0.47 s/token. Resident decode at depth
 is arithmetically real; that is the bet.
 
 The regime change vs qw4 (Qwen4-35B): Qwen's expert set is 20.1 GB at q4 and
-can never be resident on 15.3 GB; MiniCPM5's is 6.8 GB at q4. Quants ladder
-starts at q4-resident and works up (per-token active experts are 16/160, so
-expert *reads* per decode token at q4 = 27 layers x 16 x 1.57 MB = ~680 MB
+can never be resident on 15.3 GB; MiniCPM5's is 7.12 GiB at q4 (4.5 bits/param:
+4-bit weights + f16 scale per 32 — "q4" in this project always means 4.5 bpw,
+never 4.0). Quants ladder starts at q4-resident and works up (per-token active
+experts are 16/160, so expert *reads* per decode token at q4 =
+27 layers x 16 x 1.77 MB = ~0.77 GB
 if streamed, but resident from DRAM it is compute/dequant-bound instead).
 
 ## Open questions / risks

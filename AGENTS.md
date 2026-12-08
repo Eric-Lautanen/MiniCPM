@@ -22,8 +22,9 @@ project differs, the text says so.
 15.3 GB RAM, Windows 11 / mingw, CPU-only, QLC SSD ~1.5 GiB/s.
 
 Why this model can win here where Qwen4-35B-A3B could not: the expert set is
-13.6B params. At q4 that is ~6.8 GB — resident in RAM alongside statics and a
-128K KV cache (~10 GB total at q8 KV), instead of streamed from SSD every
+13.59B params. At q4 that is 7.12 GiB (4.5 bits/param incl. block scales —
+"q4" here always means 4.5 bpw) — resident in RAM alongside statics and a
+128K KV cache (11.4 GiB total at q8 KV), instead of streamed from SSD every
 token. The qw4 attempt proved the ceiling is a *threshold* (resident vs
 streaming), not a percentage: 20.1 GB of q4 experts can never be resident in
 15.3 GB, so no scheduling change moves the regime. This project's whole bet

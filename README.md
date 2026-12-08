@@ -10,9 +10,10 @@ at runtime on any machine.
 This project succeeds `qw4` (a Qwen4-35B-A3B engine in `C:/github/qwen4`).
 qw4's measurement campaign ended at a hard threshold: its 20.1 GB q4 expert
 set can never be resident in 15.3 GB RAM, so every token streams experts from
-a 1.5 GiB/s SSD forever. MiniCPM5's expert set is 13.6B params — ~6.8 GB at
-q4 — which crosses that threshold: experts + statics + a 128K KV cache fit
-in RAM (~10 GB), and steady-state decode reads from DRAM instead of the
+a 1.5 GiB/s SSD forever. MiniCPM5's expert set is 13.59B params — 7.12 GiB at
+q4 (4.5 bits/param with block scales) — which crosses that threshold: experts +
+statics + a 128K KV cache fit in RAM (11.4 GiB total at q4 experts + q8 KV vs
+15.3 GiB), and steady-state decode reads from DRAM instead of the
 drive. That regime change, not a percentage, is the point of this engine.
 
 | | |
